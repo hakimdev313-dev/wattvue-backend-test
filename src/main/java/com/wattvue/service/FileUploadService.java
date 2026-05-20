@@ -73,11 +73,15 @@ public class FileUploadService {
 
         try {
             int rowCount;
-            if ("UTILITY".equalsIgnoreCase(dataType)) {
-                List<UtilityData> rows = parseUtilityFile(file, customer, upload);
-                utilityDataRepository.saveAll(rows);
-                rowCount = rows.size();
-            } else {
+           if ("UTILITY".equalsIgnoreCase(dataType)) {
+    List<UtilityData> rows = parseUtilityFile(file, customer, upload);
+    utilityDataRepository.saveAll(rows);
+    rowCount = rows.size();
+} else if ("CLEANING_BEFORE".equalsIgnoreCase(dataType) || "CLEANING_AFTER".equalsIgnoreCase(dataType)) {
+    List<SolarData> rows = parseCleaningFile(file, customer, upload, dataType);
+    solarDataRepository.saveAll(rows);
+    rowCount = rows.size();
+} else {
                 List<SolarData> rows = parseSolarFile(file, customer, upload);
                 solarDataRepository.saveAll(rows);
                 rowCount = rows.size();
@@ -299,4 +303,46 @@ public class FileUploadService {
     private double round2(double v) {
         return Math.round(v * 100.0) / 100.0;
     }
+
+    private List<SolarData> parseCleaningFile(MultipartFile file, Customer customer, Upload upload, String dataType) throws Exception {
+    String name = file.getOriginalFilename() != null ? file.getOriginalFilename().toLowerCase() : "";
+    List<String[]> rows = name.endsWith(".csv") ? readCsvRows(file) : readExcelRows(file);
+    List<SolarData> dataList = new ArrayList<>();
+
+    for (int i = 1; i < rows.size(); i++) {
+        String[] cols = rows.get(i);
+        if (cols.length < 2) continue;
+
+        try {
+            String dateRaw = cols[0].trim();
+            if (dateRaw.isEmpty() || dateRaw.equalsIgnoreCase("total") || dateRaw.equalsIgnoreCase("summary")) continue;
+
+            Double actual = parseDouble(cols[1]);
+            if (actual == null) continue;
+
+            LocalDate dataDate = tryParseDate(dateRaw);
+
+            dataList.add(SolarData.builder()
+                    .customer(customer)
+                    .upload(upload)
+                    .month(dateRaw)
+                    .dataDate(dataDate)
+                    .actualKwh(actual)
+                    .estimatedKwh(actual)
+                    .varianceKwh(0.0)
+                    .variancePct(0.0)
+                    .build());
+
+        } catch (Exception e) {
+            log.warn("Skipping cleaning row {}: {}", i, e.getMessage());
+        }
+    }
+
+    if (dataList.isEmpty()) {
+        throw new RuntimeException(
+                "No valid cleaning data rows found. Expected columns: Date | Actual kWh (with header row).");
+    }
+
+    return dataList;
+}
 }
